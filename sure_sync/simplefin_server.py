@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from core.account_config import load_accounts
 from core.db import init_db
 from core.services.transaction_service import (
+    get_account_currency,
     get_simplefin_transactions,
     mark_transactions_attempted,
 )
@@ -192,11 +193,13 @@ def _simplefin_account_set(
     transaction_loader=None,
     attempt_recorder=None,
     balance_loader=None,
+    currency_loader=None,
 ):
     simplefin_url = f"{public_base_url}/simplefin"
     transaction_loader = transaction_loader or get_simplefin_transactions
     attempt_recorder = attempt_recorder or mark_transactions_attempted
     balance_loader = balance_loader or get_balance
+    currency_loader = currency_loader or get_account_currency
     start_date = _simplefin_date_boundary(start_date)
     end_date = _simplefin_date_boundary(end_date)
     accounts = []
@@ -215,6 +218,15 @@ def _simplefin_account_set(
             )
             continue
 
+        try:
+            currency = currency_loader(account.account_ref)
+        except Exception:
+            currency = None
+        if not currency:
+            errors.append(
+                f"Currency unavailable for account '{account.account_name}'."
+            )
+            continue
         account_hash = hashlib.sha256(
             account.account_ref.encode("utf-8")
         ).hexdigest()
@@ -251,7 +263,7 @@ def _simplefin_account_set(
                 "domain": "sure-sync.local",
                 "sfin-url": simplefin_url,
             },
-            "currency": "AUD",
+            "currency": currency,
             "balance": format(balance.amount, "f"),
             "balance-date": _simplefin_balance_timestamp(balance.as_of),
             "transactions": transactions,
@@ -304,6 +316,7 @@ def create_simplefin_app(
     transaction_loader=None,
     attempt_recorder=None,
     balance_loader=None,
+    currency_loader=None,
 ):
     public_base_url = _normalize_public_base_url(public_base_url)
     store = SimpleFINStore(data_directory)
@@ -357,6 +370,7 @@ def create_simplefin_app(
                 transaction_loader=transaction_loader,
                 attempt_recorder=attempt_recorder,
                 balance_loader=balance_loader,
+                currency_loader=currency_loader,
             ),
             headers={"Cache-Control": "no-store"},
         )

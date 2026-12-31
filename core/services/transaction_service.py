@@ -262,3 +262,17 @@ def get_transactions_updated_since(since):
 
 def parse_dt(value: str):
     return datetime.fromisoformat(value)
+
+def get_account_currency(account_ref):
+    with Session(engine) as session:
+        statement = (
+            select(TransactionDb.currency)
+            .where(
+                TransactionDb.account_ref == account_ref,
+                TransactionDb.currency != "",
+                TransactionDb.currency.is_not(None),
+            )
+            .order_by(TransactionDb.date.desc(), TransactionDb.id.desc())
+        )
+        currency = session.exec(statement).first()
+    return currency.strip().upper() if currency else None

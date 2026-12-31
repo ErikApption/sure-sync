@@ -260,7 +260,7 @@ Enter that token in Sure under **Bank Sync → SimpleFIN**. The server and token
 
 Until Sure Sync is approved as a native provider in Sure, connect through Sure's built-in SimpleFIN provider: open **Bank Sync**, search for **SimpleFIN**, choose **Connect**, and enter the setup token printed by the command above. Treat the token as a secret and claim it only once.
 
-The `/simplefin/info` endpoint advertises version 2. The `/simplefin/accounts` endpoint accepts `version=1` or `version=2`; both currently return the same account-set format. It only serves accounts configured with `delivery_mode: simplefin`. Accounts without a known balance are omitted from the response and included in `errlist`. The API currently reports account currency as `AUD`; make sure that matches your account before connecting. Automated endpoint tests pass, but verify connectivity with Sure and your reverse-proxy setup before relying on live sync.
+The `/simplefin/info` endpoint advertises version 2. The `/simplefin/accounts` endpoint accepts `version=1` or `version=2`; both currently return the same account-set format. It only serves accounts configured with `delivery_mode: simplefin`. Accounts without a known balance are omitted from the response and included in `errlist`. Each account's currency is taken from its most recent imported transaction that has a currency. Accounts with no known currency are omitted from the response and included in `errlist`. Automated endpoint tests pass, but verify connectivity with Sure and your reverse-proxy setup before relying on live sync.
 
 ### Upgrading from v3 to v4
 

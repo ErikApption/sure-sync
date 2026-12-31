@@ -118,6 +118,13 @@ class SimpleFINServerTests(unittest.TestCase):
             )
             for index, account in enumerate(self.account_mappings, start=1)
         }
+        self.currencies = {
+            account.account_ref: currency
+            for account, currency in zip(
+                self.account_mappings,
+                ["AUD", "USD", "EUR"],
+            )
+        }
         self.app = self._create_app()
 
     def _transaction_loader(self, account_ref, start_date=None, end_date=None):
@@ -145,6 +152,7 @@ class SimpleFINServerTests(unittest.TestCase):
             transaction_loader=self._transaction_loader,
             attempt_recorder=self._attempt_recorder,
             balance_loader=lambda account_ref: self.balances[account_ref],
+            currency_loader=lambda account_ref: self.currencies.get(account_ref),
         )
 
     def _claim_access_url(self):
@@ -264,7 +272,7 @@ class SimpleFINServerTests(unittest.TestCase):
         self.assertTrue(all(account_id.startswith("sure-sync-") for account_id in account_ids))
         self.assertEqual(
             [account["currency"] for account in account_set["accounts"]],
-            ["AUD", "AUD", "AUD"],
+            ["AUD", "USD", "EUR"],
         )
         self.assertTrue(
             all(
@@ -371,6 +379,30 @@ class SimpleFINServerTests(unittest.TestCase):
             ["Balance unavailable for account 'Savings'."],
         )
 
+    def test_accounts_omit_unknown_currency_and_report_errlist(self):
+        del self.currencies[self.account_mappings[1].account_ref]
+        _, claim_url, _ = self._claim_access_url()
+        _, _, access_response = _asgi_request(self.app, "POST", claim_url)
+        access_url = urlsplit(access_response.decode("utf-8"))
+        credentials = base64.b64encode(
+            f"{access_url.username}:{access_url.password}".encode("utf-8")
+        ).decode("ascii")
+        status, _, response = _asgi_request(
+            self.app,
+            "GET",
+            "http://testserver/simplefin/accounts",
+            headers=[(b"authorization", f"Basic {credentials}".encode("ascii"))],
+        )
+        self.assertEqual(status, 200)
+        account_set = json.loads(response)
+        self.assertEqual(
+            [account["name"] for account in account_set["accounts"]],
+            ["Checking", "Travel"],
+        )
+        self.assertEqual(
+            account_set["errlist"],
+            ["Currency unavailable for account 'Savings'."],
+        )
     def test_accounts_filters_dates_and_accepts_balances_only_and_version(self):
         _, claim_url, _ = self._claim_access_url()
         _, _, access_response = _asgi_request(self.app, "POST", claim_url)

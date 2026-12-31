@@ -59,7 +59,7 @@ class FormatsPageTests(unittest.TestCase):
         self.assertIn('class="app-card format-card"', html)
         self.assertEqual(html.count('class="app-card format-card csv-template-card"'), 1)
         self.assertIn('class="app-badge app-badge-pill app-badge-neutral"', html)
-        self.assertIn('app-badge-pill app-badge-neutral">CSV templates</span>', html)
+        self.assertIn('app-badge-pill app-badge-neutral">Templates</span>', html)
         self.assertIn(
             "Spreadsheet exports from your bank. Each bank lays them out "
             "differently, so you set up a template for each.",
