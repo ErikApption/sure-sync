@@ -46,6 +46,20 @@ class OFXProcessor:
         self.show_transactions = show_transactions or dry_run
         self.account_activity_callback = account_activity_callback
         self.dry_run = dry_run
+        self._sure_account_currencies = None
+
+    def _account_currency(self, mapping):
+        sure_account_id = getattr(mapping, "sure_account_id", None)
+        if self.api_client is None or not sure_account_id:
+            return None
+        if self._sure_account_currencies is None:
+            self._sure_account_currencies = {
+                str(account.get("id")): str(
+                    account.get("currency") or ""
+                ).strip().upper()
+                for account in self.api_client.get_accounts()
+            }
+        return self._sure_account_currencies.get(str(sure_account_id)) or None
 
     def _log_transaction_table(self, rows):
         if not rows:
@@ -142,6 +156,10 @@ class OFXProcessor:
                     occurrence=occurrence,
                     source_transaction_id=source_transaction_id,
                 )
+                if not (data.get("currency") or "").strip():
+                    # Fingerprints above intentionally use the file's own
+                    # currency so existing ledger entries still match.
+                    data["currency"] = self._account_currency(mapping)
                 ledger_transaction = None
                 if not self.dry_run:
                     ledger_transaction, _ = store_imported_transaction(
