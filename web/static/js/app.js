@@ -204,6 +204,7 @@ async function saveAccount() {
 
     const data = Object.fromEntries(formData.entries());
     data.opening_balance = editingOpeningBalance;
+    data.ignore_ofx_currency = form.elements.ignore_ofx_currency.checked;
     if (data.delivery_mode === "simplefin") {
         data.sure_account_id = null;
     }
@@ -1372,6 +1373,7 @@ async function editAccount(id) {
     form.account_name.value = account.account_name || "";
     form.account_id.value = account.account_id || "";
     form.delivery_mode.value = account.delivery_mode || "push";
+    form.ignore_ofx_currency.checked = Boolean(account.ignore_ofx_currency);
     form.notes.value = account.notes || "";
     updateDeliveryModeFields();
 

@@ -156,10 +156,17 @@ class OFXProcessor:
                     occurrence=occurrence,
                     source_transaction_id=source_transaction_id,
                 )
-                if not (data.get("currency") or "").strip():
-                    # Fingerprints above intentionally use the file's own
-                    # currency so existing ledger entries still match.
-                    data["currency"] = self._account_currency(mapping)
+                # Fingerprints above intentionally use the file's own
+                # currency so existing ledger entries still match.
+                file_currency = (data.get("currency") or "").strip()
+                ignore_file_currency = (
+                    source_format in {"ofx", "qfx"}
+                    and getattr(mapping, "ignore_ofx_currency", False)
+                )
+                if ignore_file_currency or not file_currency:
+                    data["currency"] = (
+                        self._account_currency(mapping) or file_currency or None
+                    )
                 ledger_transaction = None
                 if not self.dry_run:
                     ledger_transaction, _ = store_imported_transaction(

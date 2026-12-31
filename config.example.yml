@@ -6,6 +6,7 @@ accounts:
   #   bank_id: "example-bank"
   #   notes: null
   #   delivery_mode: "push" # "push" or "simplefin"; existing mappings default to push
+  #   ignore_ofx_currency: false # true: use the Sure account's currency instead of the one in OFX/QFX files
   #   opening_balance:
   #     amount: "1000.00"
   #     date: "2026-11-30" # Applies through the end of this day

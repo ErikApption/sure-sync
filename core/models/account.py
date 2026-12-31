@@ -36,6 +36,7 @@ class Account(SQLModel):
     bank_id: str | None = None
     notes: str | None = None
     delivery_mode: Literal["push", "simplefin"] = "push"
+    ignore_ofx_currency: bool = False
     opening_balance: OpeningBalance | None = None
 
     @model_validator(mode="after")
