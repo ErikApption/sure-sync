@@ -16,14 +16,16 @@ from core.services.transaction_service import (
 )
 from core.services.balance_service import save_bank_balance
 from core.services.account_service import get_accounts, upsert_account_sync
+from core import account_config as account_config_module
 from core.account_config import account_ref
+from core.services.pending_account_service import upsert_pending_account
 from core.helpers.transaction_fingerprint import (
     signed_amount,
     transaction_fingerprint,
 )
 from core.models.transaction import Transaction
 from core.helpers.file import move, archive_file
-from core.config import PROCESSED_DIR, FAILED_DIR, DATA_PATH
+from core.config import PROCESSED_DIR, FAILED_DIR, PENDING_DIR, DATA_PATH
 from worker.parsers.csv_parser import csv_metadata_path
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,8 @@ class OFXProcessor:
         show_transactions=False,
         account_activity_callback=None,
         dry_run=False,
+        invalid_refs=None,
+        api_client_factory=None,
     ):
         self.parser = parser
         self.api_client = api_client
@@ -46,7 +50,52 @@ class OFXProcessor:
         self.show_transactions = show_transactions or dry_run
         self.account_activity_callback = account_activity_callback
         self.dry_run = dry_run
+        # Refs that have a mapping which failed validation. They are
+        # failures, not new accounts, so they are never held for review.
+        self.invalid_refs = set(invalid_refs or ())
+        self.api_client_factory = api_client_factory
         self._sure_account_currencies = None
+        self._config_mtime = self._read_config_mtime()
+        self._mappings_reloaded = False
+
+    @staticmethod
+    def _read_config_mtime():
+        try:
+            return os.stat(account_config_module.CONFIG_PATH).st_mtime_ns
+        except OSError:
+            return None
+
+    def config_changed(self):
+        return self._read_config_mtime() != self._config_mtime
+
+    def reload_mappings_if_config_changed(self):
+        """Pick up mappings added or edited since the last load."""
+        current_mtime = self._read_config_mtime()
+        if current_mtime == self._config_mtime:
+            return False
+        try:
+            self.valid_mappings = self._load_valid_mappings()
+        except Exception as error:
+            log(
+                "Unable to reload account mappings: "
+                f"{type(error).__name__}"
+            )
+            return False
+        self._sure_account_currencies = None
+        self._config_mtime = current_mtime
+        self._mappings_reloaded = True
+        return True
+
+    def take_mappings_reloaded(self):
+        """True once after each successful reload, for the worker loop."""
+        reloaded = self._mappings_reloaded
+        self._mappings_reloaded = False
+        return reloaded
+
+    def _ensure_api_client(self):
+        if self.api_client is None and self.api_client_factory is not None:
+            self.api_client = self.api_client_factory()
+        return self.api_client
 
     def _account_currency(self, mapping):
         sure_account_id = getattr(mapping, "sure_account_id", None)
@@ -80,6 +129,9 @@ class OFXProcessor:
         try:
             if self.valid_mappings is None:
                 self.valid_mappings = self._load_valid_mappings()
+                self._config_mtime = self._read_config_mtime()
+            else:
+                self.reload_mappings_if_config_changed()
             parsed_data = self.parser.parse(file_path)
             log(f"Parsed data from {file_name}")
 
@@ -89,6 +141,19 @@ class OFXProcessor:
             mapped_transactions = []
             fingerprint_occurrences = {}
             source_format = os.path.splitext(file_name)[1][1:].lower()
+
+            # Check every account before importing anything, so a file with
+            # a new account is held whole instead of being half imported.
+            if source_format in {"ofx", "qfx"}:
+                unmapped_refs = self._unmapped_refs(parsed_data)
+                if unmapped_refs:
+                    self._hold_for_review(
+                        file_path,
+                        file_name,
+                        parsed_data,
+                        unmapped_refs,
+                    )
+                    return
 
             for data in parsed_data:
                 bank_id = data.get("bank_id")
@@ -532,12 +597,115 @@ class OFXProcessor:
             return value.isoformat()
         return str(value)[:10]
 
+    def _unmapped_refs(self, parsed_data):
+        """Refs in the file that have no mapping at all.
+
+        Returns an empty list when the file also contains an account whose
+        mapping is invalid, so that case keeps failing as before.
+        """
+        refs = []
+        for data in parsed_data:
+            ref = account_ref(data.get("bank_id"), data.get("account_id"))
+            if ref not in refs:
+                refs.append(ref)
+        if any(ref in self.invalid_refs for ref in refs):
+            return []
+        return [ref for ref in refs if ref not in self.valid_mappings]
+
+    def _pending_metadata(self, file_path, parsed_data, unmapped_refs):
+        try:
+            parsed_accounts = self.parser.parse_accounts(file_path)
+        except Exception:
+            parsed_accounts = []
+        if not isinstance(parsed_accounts, list):
+            parsed_accounts = []
+
+        by_ref = {}
+        for item in parsed_accounts:
+            try:
+                ref = account_ref(item.get("bank_id"), item.get("account_id"))
+            except ValueError:
+                continue
+            by_ref[ref] = item
+
+        metadata = []
+        for ref in unmapped_refs:
+            item = by_ref.get(ref)
+            if item is None:
+                row = next(
+                    data
+                    for data in parsed_data
+                    if account_ref(
+                        data.get("bank_id"),
+                        data.get("account_id"),
+                    ) == ref
+                )
+                item = {
+                    "bank_id": row.get("bank_id"),
+                    "account_id": row.get("account_id"),
+                    "currency": row.get("currency"),
+                }
+            metadata.append(item)
+        return metadata
+
+    def _hold_for_review(
+        self,
+        file_path,
+        file_name,
+        parsed_data,
+        unmapped_refs,
+    ):
+        pending_items = self._pending_metadata(
+            file_path,
+            parsed_data,
+            unmapped_refs,
+        )
+        masked = ", ".join(
+            mask_account_ref(item.get("bank_id"), item.get("account_id"))
+            for item in pending_items
+        )
+        if self.dry_run:
+            log(
+                f"Dry run: {file_name} has unmapped account(s) {masked} "
+                "and would be held for review"
+            )
+            return
+
+        already_pending = os.path.dirname(
+            os.path.abspath(file_path)
+        ) == os.path.abspath(PENDING_DIR)
+
+        for item in pending_items:
+            upsert_pending_account(item, count_file=not already_pending)
+
+        if already_pending:
+            log(f"{file_name} is still waiting for account setup: {masked}")
+            return
+
+        destination = os.path.join(PENDING_DIR, file_name)
+        stem, extension = os.path.splitext(file_name)
+        counter = 1
+        while os.path.exists(destination):
+            destination = os.path.join(
+                PENDING_DIR,
+                f"{stem}-{counter}{extension}",
+            )
+            counter += 1
+        move(file_path, destination)
+        log(
+            f"Held {file_name} until account(s) {masked} are set up"
+        )
+
     def _load_valid_mappings(self):
-        sure_account_ids = {
-            str(account["id"])
-            for account in self.api_client.get_accounts()
-        }
+        self._ensure_api_client()
+        sure_account_ids = set()
+        if self.api_client is not None:
+            sure_account_ids = {
+                str(account["id"])
+                for account in self.api_client.get_accounts()
+            }
         mappings = {}
+        self.invalid_refs = set()
         for mapping in get_accounts():
             ref = account_ref(mapping.bank_id, mapping.account_id)
             if mapping.delivery_mode == "simplefin":
@@ -546,6 +714,7 @@ class OFXProcessor:
             if mapping.sure_account_id in sure_account_ids:
                 mappings[ref] = mapping
             else:
+                self.invalid_refs.add(ref)
                 log(
                     f"Mapping for "
                     f"'{mask_account_ref(mapping.bank_id, mapping.account_id)}' "

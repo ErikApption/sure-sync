@@ -25,6 +25,11 @@ from core.services.account_service import (
     get_account_sync as get_all_account_sync,
     update_account,
 )
+from core.services.pending_account_service import (
+    delete_pending_account,
+    list_pending_accounts,
+    suggest_account_defaults,
+)
 from core.services.transaction_service import (
     get_all_transactions,
     get_transactions_updated_since,
@@ -476,7 +481,25 @@ async def create_accounts(account: Account):
         raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+    try:
+        delete_pending_account(
+            make_account_ref(account.bank_id, account.account_id)
+        )
+    except Exception:
+        # The pending list also hides mapped accounts, so a stale row is
+        # harmless and must not fail an account that was saved.
+        logger.exception("Unable to clear pending account")
     return {"account": _account_response(account), "success": True}
+
+@router.get("/pending-accounts")
+async def get_pending_accounts():
+    return [
+        {
+            **pending.model_dump(mode="json"),
+            "suggested": suggest_account_defaults(pending),
+        }
+        for pending in list_pending_accounts()
+    ]
 
 @router.get("/accounts")
 async def get_accounts():

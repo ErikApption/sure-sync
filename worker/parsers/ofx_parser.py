@@ -10,11 +10,17 @@ _LEDGER_BALANCE_BLOCK = re.compile(
 )
 
 
+def _clean(value):
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
 class OfxParser:
-    def parse(self, file_path):
+    @staticmethod
+    def _load(file_path):
         try:
             with open(file_path, "rb") as source_file:
-                ofx = OfxLibParser.parse(source_file)
+                return OfxLibParser.parse(source_file)
         except Exception as original_error:
             try:
                 with open(file_path, "rb") as source_file:
@@ -28,9 +34,35 @@ class OfxParser:
             if not removed_blocks:
                 raise original_error
             try:
-                ofx = OfxLibParser.parse(io.BytesIO(contents))
+                return OfxLibParser.parse(io.BytesIO(contents))
             except Exception:
                 raise original_error
+
+    def parse_accounts(self, file_path):
+        """Return metadata for every account in the file, including
+        accounts that have no transactions."""
+        ofx = self._load(file_path)
+        accounts = []
+        for account in ofx.accounts:
+            institution = getattr(account, "institution", None)
+            statement = getattr(account, "statement", None)
+            currency = _clean(getattr(statement, "currency", None))
+            accounts.append({
+                "bank_id": _clean(getattr(account, "routing_number", None)),
+                "account_id": _clean(getattr(account, "account_id", None)),
+                "institution_org": _clean(
+                    getattr(institution, "organization", None)
+                ),
+                "institution_fid": _clean(getattr(institution, "fid", None)),
+                "account_type": _clean(
+                    getattr(account, "account_type", None)
+                ),
+                "currency": currency.upper() if currency else None,
+            })
+        return accounts
+
+    def parse(self, file_path):
+        ofx = self._load(file_path)
 
         data = []
         for account in ofx.accounts:

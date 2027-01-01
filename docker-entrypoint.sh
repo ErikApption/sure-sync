@@ -19,7 +19,7 @@ case "$pgid" in
 esac
 
 mkdir -p /app/consume "$data_path"
-mkdir -p /app/consume/processed /app/consume/failed
+mkdir -p /app/consume/processed /app/consume/failed /app/consume/pending
 
 config_directory="$(dirname /app/config.yml)"
 mkdir -p "$config_directory"

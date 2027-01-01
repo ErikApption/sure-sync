@@ -63,6 +63,19 @@
                     </div>
                 </div>
 
+                {% if pending_account_count %}
+                    <div class="pending-banner" id="pending-accounts-banner" role="status">
+                        <span>
+                            {{ pending_account_count }}
+                            {{ "account is" if pending_account_count == 1 else "accounts are" }}
+                            waiting for setup. Files for
+                            {{ "it are" if pending_account_count == 1 else "them are" }}
+                            on hold.
+                        </span>
+                        <a href="/settings/accounts">Set up accounts</a>
+                    </div>
+                {% endif %}
+
                 {% if sure_api_error %}
                     <div class="api-warning" role="status">{{ sure_api_error }}</div>
                 {% endif %}

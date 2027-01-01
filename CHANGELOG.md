@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Added a setup workflow for new bank accounts. An OFX or QFX file that contains an unmapped account is now held in `pending/` instead of moving to `failed/`. The dashboard shows a banner and a **Pending accounts** list with a **Set up** button that opens the mapping form prefilled from the file (institution, account type, ids). Saving the mapping imports the held files automatically.
+
+### Changed
+
+- A file with a new account is held whole, so none of its transactions are imported until every account in it is mapped.
+- The worker reloads account mappings when `config.yml` changes, so mapping edits no longer need a restart. The Sure API client is created on demand when the first Push account is added.
+
 ## 4.7.0-alpha.1 - 2026-12-16
 
 ### Added

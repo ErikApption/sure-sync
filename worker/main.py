@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 import time
 from datetime import datetime
 from requests.exceptions import RequestException
@@ -12,7 +13,15 @@ from core.helpers.logger import (
     mask_identifier,
     use_log_sink,
 )
-from core.config import CONSUME_PATH, PROCESSED_DIR, FAILED_DIR, API_URL, API_KEY, DATA_PATH
+from core.config import (
+    CONSUME_PATH,
+    PROCESSED_DIR,
+    FAILED_DIR,
+    PENDING_DIR,
+    API_URL,
+    API_KEY,
+    DATA_PATH,
+)
 from core.db import init_db
 from core.clients.api_client import ApiClient
 from core.models.stats import AppStats
@@ -82,6 +91,45 @@ def _account_overview(api_client, mappings, valid_mappings):
     return rows
 
 
+PENDING_CHECK_INTERVAL_SECONDS = 5
+_OFX_EXTENSIONS = (".ofx", ".qfx")
+
+
+def _scan_pending_files(process_file, directory=None):
+    """Re-run files held for account setup.
+
+    Files whose accounts are still unmapped are left in place by the
+    processor, so this is safe to call repeatedly.
+    """
+    directory = directory or PENDING_DIR
+    if not os.path.isdir(directory):
+        return 0
+    count = 0
+    for filename in sorted(os.listdir(directory)):
+        file_path = os.path.join(directory, filename)
+        if (
+            filename.startswith(".")
+            or not filename.lower().endswith(_OFX_EXTENSIONS)
+            or not os.path.isfile(file_path)
+        ):
+            continue
+        process_file(file_path)
+        count += 1
+    return count
+
+
+def _reprocess_pending_if_config_changed(processor, process_file):
+    """Reload mappings after a config change and retry held files."""
+    # A file arriving between checks can trigger the reload first, so the
+    # processor remembers it instead of relying on the mtime here.
+    processor.reload_mappings_if_config_changed()
+    if not processor.take_mappings_reloaded():
+        return False
+    log("Account mappings changed; checking files waiting for setup")
+    _scan_pending_files(process_file)
+    return True
+
+
 def run_worker(
     watch: bool = True,
     show_transactions: bool = False,
@@ -128,10 +176,12 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
         os.makedirs(CONSUME_PATH, exist_ok=True)
         os.makedirs(PROCESSED_DIR, exist_ok=True)
         os.makedirs(FAILED_DIR, exist_ok=True)
+        os.makedirs(PENDING_DIR, exist_ok=True)
 
     log(f"Consume directory   : {CONSUME_PATH}")
     log(f"Processed directory : {PROCESSED_DIR}")
     log(f"Failed directory    : {FAILED_DIR}")
+    log(f"Pending directory   : {PENDING_DIR}")
 
     parser = Parser()
     if not dry_run:
@@ -146,6 +196,20 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
         if mapping.delivery_mode == "push"
     ]
 
+    def build_api_client():
+        client = ApiClient(base_url=API_URL, api_key=API_KEY)
+        if show_transactions:
+            client.transaction_client.log_transaction_details = False
+        return client
+
+    def optional_api_client():
+        # Used when a mapping is added after startup on an install that
+        # began with no push accounts.
+        if not API_URL or not API_KEY:
+            log("API_URL and API_KEY are required to deliver to Sure")
+            return None
+        return build_api_client()
+
     api_client = None
     sure_account_ids = set()
     if push_mappings:
@@ -153,9 +217,7 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
             raise ValueError("API_URL environment variable is not set")
         if not API_KEY:
             raise ValueError("API_KEY environment variable is not set")
-        api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
-        if show_transactions:
-            api_client.transaction_client.log_transaction_details = False
+        api_client = build_api_client()
         log("Fetching Sure account information")
         sure_accounts = api_client.get_accounts()
         sure_account_ids = {str(account["id"]) for account in sure_accounts}
@@ -249,10 +311,23 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
         show_transactions=show_transactions,
         account_activity_callback=account_activity_callback,
         dry_run=dry_run,
+        invalid_refs=invalid_mappings,
+        api_client_factory=optional_api_client,
     )
-    handler = TransactionFileHandler(processor.process)
+
+    # The file watcher runs in its own thread, so serialize processing.
+    process_lock = threading.Lock()
+
+    def process_file(file_path):
+        with process_lock:
+            processor.process(file_path)
+
+    handler = TransactionFileHandler(process_file)
 
     handler.process_existing_files(CONSUME_PATH)
+    if not dry_run:
+        with process_lock:
+            _scan_pending_files(processor.process)
     if not watch:
         return
 
@@ -261,9 +336,19 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
     observer.start()
 
     log(f"Watching directory: {CONSUME_PATH}")
+    last_pending_check = time.monotonic()
     try:
         while True:
             time.sleep(1)
+            now = time.monotonic()
+            if now - last_pending_check < PENDING_CHECK_INTERVAL_SECONDS:
+                continue
+            last_pending_check = now
+            with process_lock:
+                _reprocess_pending_if_config_changed(
+                    processor,
+                    processor.process,
+                )
     except KeyboardInterrupt:
         observer.stop()
     finally:

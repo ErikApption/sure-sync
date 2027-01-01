@@ -307,6 +307,12 @@ document.addEventListener('DOMContentLoaded', () => {
             deleteAccount(button.dataset.deleteAccount);
         });
     });
+
+    document.querySelectorAll('[data-setup-pending]').forEach(button => {
+        button.addEventListener('click', () => {
+            openPendingAccountModal(JSON.parse(button.dataset.setupPending));
+        });
+    });
 });
 
 function initializeDropUpload() {
@@ -1312,9 +1318,30 @@ function openModal() {
     editingOpeningBalance = null;
     document.getElementById("modal").style.display = "flex";
     document.getElementById("account-modal-title").innerText = "Add Account";
-    document.getElementById("accountForm").reset();
+    const form = document.getElementById("accountForm");
+    form.reset();
+    form.bank_id.readOnly = false;
+    form.account_id.readOnly = false;
     populateSureAccounts();
     updateDeliveryModeFields();
+}
+
+// Opens the add-account form filled in from an account found in a file.
+// The ids are locked so the saved mapping matches the held files.
+function openPendingAccountModal(pending) {
+    openModal();
+    const form = document.getElementById("accountForm");
+    const suggested = pending.suggested || {};
+    form.bank_name.value = suggested.bank_name || pending.institution_org || "";
+    form.bank_id.value = pending.bank_id || "";
+    form.account_name.value = suggested.account_name || "";
+    form.account_id.value = pending.account_id || "";
+    form.bank_id.readOnly = true;
+    form.account_id.readOnly = true;
+    form.delivery_mode.value = "push";
+    updateDeliveryModeFields();
+    document.getElementById("account-modal-title").innerText =
+        "Set up account";
 }
 
 function updateDeliveryModeFields() {
@@ -1367,6 +1394,8 @@ async function editAccount(id) {
     editingOpeningBalance = account.opening_balance || null;
 
     const form = document.getElementById("accountForm");
+    form.bank_id.readOnly = false;
+    form.account_id.readOnly = false;
     populateSureAccounts(account.sure_account_id);
     form.bank_name.value = account.bank_name || "";
     form.bank_id.value = account.bank_id || "";

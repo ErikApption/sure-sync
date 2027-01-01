@@ -74,6 +74,60 @@ class ParserTests(unittest.TestCase):
 
         self.assertEqual(len(transactions), 1)
         self.assertNotIn("account_balance", transactions[0])
+    def test_parse_accounts_returns_institution_and_account_metadata(self):
+        sample = QFX_SAMPLE.replace(
+            "<STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20261209120000<LANGUAGE>ENG</SONRS>",
+            "<STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20261209120000<LANGUAGE>ENG"
+            "<FI><ORG>Example Bank<FID>4321</FI></SONRS>",
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "statement.qfx"
+            path.write_text(sample, encoding="ascii")
+
+            accounts = Parser().parse_accounts(str(path))
+
+        self.assertEqual(
+            accounts,
+            [{
+                "bank_id": "123",
+                "account_id": "987654",
+                "institution_org": "Example Bank",
+                "institution_fid": "4321",
+                "account_type": "CHECKING",
+                "currency": "USD",
+            }],
+        )
+
+    def test_parse_accounts_includes_accounts_without_transactions(self):
+        sample = QFX_SAMPLE.replace(
+            "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261208120000<TRNAMT>-1.25"
+            "<FITID>tx-1<NAME>Coffee</STMTTRN>",
+            "",
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "statement.ofx"
+            path.write_text(sample, encoding="ascii")
+
+            parser = Parser()
+            transactions = parser.parse(str(path))
+            accounts = parser.parse_accounts(str(path))
+
+        self.assertEqual(transactions, [])
+        self.assertEqual(len(accounts), 1)
+        self.assertEqual(accounts[0]["account_id"], "987654")
+
+    def test_parse_accounts_uses_none_for_missing_institution(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "statement.ofx"
+            path.write_text(QFX_SAMPLE, encoding="ascii")
+
+            accounts = Parser().parse_accounts(str(path))
+
+        self.assertIsNone(accounts[0]["institution_org"])
+        self.assertIsNone(accounts[0]["institution_fid"])
+
+    def test_parse_accounts_is_empty_for_csv(self):
+        self.assertEqual(Parser().parse_accounts("statement.csv"), [])
 
 
 if __name__ == "__main__":

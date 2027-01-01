@@ -745,6 +745,33 @@ body.app-side-panel-open {
     font-size: 13px;
 }
 
+.pending-account-row {
+    border-left: 4px solid #f59e0b;
+}
+
+#pendingAccounts {
+    margin-bottom: 18px;
+}
+
+.pending-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+    padding: 12px 16px;
+    border: 1px solid #f59e0b;
+    border-radius: 12px;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 13px;
+}
+
+.pending-banner a {
+    color: inherit;
+    font-weight: 600;
+}
+
 /* Layout */
 .dashboard-layout {
     display: grid;

@@ -8,6 +8,70 @@
     {% endif %}
 
     <div class="settings-layout">
+        {% if pending_accounts %}
+        <div class="panel app-card" id="pendingAccounts">
+            <div class="panel-header">
+                <div class="panel-title">Pending accounts</div>
+            </div>
+
+            <div class="modal-description">
+                These accounts appeared in imported files but are not mapped yet.
+                The files are on hold and are imported automatically once you set up the account.
+            </div>
+
+            <div id="pendingAccountList">
+                {% for pending in pending_accounts %}
+                    <div class="account-row app-card pending-account-row">
+                        <div class="account-info">
+                            <div class="account-main">
+                                {{ pending.suggested.account_name }}
+                            </div>
+
+                            <div class="account-sub">
+                                {{ pending.institution_org or "Unknown institution" }}
+                            </div>
+
+                            <div class="account-meta">
+                                <span>
+                                    Acc •••• {{ pending.account_id[-4:] if pending.account_id else '----' }}
+                                </span>
+
+                                {% if pending.bank_id %}
+                                    <span class="meta-separator">•</span>
+                                    <span>Bank •••• {{ pending.bank_id[-4:] }}</span>
+                                {% endif %}
+
+                                {% if pending.account_type %}
+                                    <span class="meta-separator">•</span>
+                                    <span>{{ pending.account_type | replace("_", " ") | title }}</span>
+                                {% endif %}
+
+                                {% if pending.currency %}
+                                    <span class="meta-separator">•</span>
+                                    <span>{{ pending.currency }}</span>
+                                {% endif %}
+
+                                <span class="meta-separator">•</span>
+                                <span>
+                                    {{ pending.file_count }} {{ "file" if pending.file_count == 1 else "files" }} waiting
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="actions">
+                            <button
+                                class="btn btn-add"
+                                data-setup-pending='{{ pending | tojson }}'
+                            >
+                                Set up
+                            </button>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
         <div class="panel app-card">
 
             <div class="panel-header">

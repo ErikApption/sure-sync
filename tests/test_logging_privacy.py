@@ -142,6 +142,37 @@ class LoggingPrivacyTests(unittest.TestCase):
         with (
             patch("worker.processors.ofx_processor.log") as log_mock,
             patch("worker.processors.ofx_processor.move"),
+            patch("worker.processors.ofx_processor.upsert_pending_account"),
+        ):
+            processor.process("statement.ofx")
+
+        output = " ".join(call.args[0] for call in log_mock.call_args_list)
+        self.assertIn("xxx3456:xxx7654", output)
+        self.assertNotIn("bank-123456", output)
+        self.assertNotIn("source-987654", output)
+        stats.on_failure.assert_not_called()
+
+    def test_invalid_mapping_failure_masks_source_reference(self):
+        parser = Mock()
+        parser.parse.return_value = [
+            {
+                "bank_id": "bank-123456",
+                "account_id": "source-987654",
+                "date": "2026-12-07",
+            }
+        ]
+        stats = Mock()
+        processor = OFXProcessor(
+            parser=parser,
+            api_client=Mock(),
+            valid_mappings={},
+            stats=stats,
+            invalid_refs={"bank-123456:source-987654"},
+        )
+
+        with (
+            patch("worker.processors.ofx_processor.log") as log_mock,
+            patch("worker.processors.ofx_processor.move"),
             patch(
                 "worker.processors.ofx_processor.archive_file",
                 return_value="failed.ofx",
@@ -454,6 +485,11 @@ class LoggingPrivacyTests(unittest.TestCase):
                     main,
                     "FAILED_DIR",
                     os.path.join(consume_directory, "failed"),
+                ),
+                patch.object(
+                    main,
+                    "PENDING_DIR",
+                    os.path.join(consume_directory, "pending"),
                 ),
                 patch.object(main, "DATA_PATH", temporary_directory),
                 patch.object(main, "API_URL", None),

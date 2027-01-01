@@ -20,3 +20,11 @@ class Parser:
             raise ValueError(f"No parser available for .{extension} files")
         
         return parser.parse(file_path)
+
+    def parse_accounts(self, file_path):
+        """Account metadata found in the file (OFX/QFX only)."""
+        extension = file_path.lower().split(".")[-1]
+        parser = self.parsers.get(extension)
+        if parser is None or not hasattr(parser, "parse_accounts"):
+            return []
+        return parser.parse_accounts(file_path)

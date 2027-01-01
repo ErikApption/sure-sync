@@ -283,7 +283,17 @@ The service automatically processes OFX, QFX, and CSV files in the **consume/** 
 - The worker service watches `CONSUME_PATH` for OFX, QFX, and CSV files.
 - Each CSV template is associated with one configured account through its top-level `account` value, formatted as `bank_id:account_id` (for example, `example-bank:123456`). Set an optional top-level `filename_pattern` to select the template for unattended worker-folder imports; patterns must be unique case-insensitively, and overlapping patterns are rejected if a file matches more than one. Every template requires a top-level three-letter `currency` value, applied to all its rows. If `columns.account` is configured, its values must match that account's configured `account_id`; the importer rejects mismatches rather than routing rows to other accounts.
 - Processed files are moved to `processed/` and failures to `failed/`.
+- An OFX or QFX file that contains an account with no mapping is held in `pending/` instead of failing, and nothing from that file is imported until every account in it is mapped. See [New accounts](#new-accounts).
 - Account mappings are loaded from `config.yml`; the web dashboard can edit the shared file, but is not required for setup.
+
+### New accounts
+When an OFX or QFX file contains an account that is not in `config.yml`, the worker moves the whole file to `pending/` inside the consume folder and records the account, including the institution name and account type from the file. Files are held rather than imported partly, so a file with one mapped and one new account waits until both are mapped.
+
+1. Open the dashboard. A banner shows how many accounts are waiting, and **Accounts** lists them under **Pending accounts**.
+2. Choose **Set up**. The form is filled in from the file, with the bank ID and account ID locked so the mapping matches the held files. Edit the suggested names if you like and pick the Sure account.
+3. Save. The worker notices the changed `config.yml` within a few seconds and imports the held files. No restart is needed, including on a new install that began with no Push accounts (set `API_URL` and `API_KEY` first).
+
+Pending accounts stay listed until they are mapped. A mapping that points to a Sure account that no longer exists still sends the file to `failed/`, and CSV files are not held. Edit `config.yml` by hand instead if you prefer; the same reload applies.
 
 ### Web Dashboard (optional)
 - Access the dashboard on the Docker host at `http://localhost:9000`.

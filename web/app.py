@@ -28,6 +28,10 @@ from web.routes.api import (
 )
 from core.account_config import load_csv_templates
 from core.services.account_service import get_accounts
+from core.services.pending_account_service import (
+    list_pending_accounts,
+    suggest_account_defaults,
+)
 from core.services.balance_service import get_balance
 from core.services.transaction_service import get_transactions_page
 from core.db import init_db
@@ -337,6 +341,7 @@ def home(request: Request):
             "sure_account_names": sure_account_names,
             "supported_upload_extensions": SUPPORTED_UPLOAD_EXTENSIONS,
             "sure_api_error": sure_api_error,
+            "pending_account_count": len(_pending_accounts_for_page()),
             "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
         }
     )
@@ -521,6 +526,22 @@ def formats_page(request: Request):
         },
     )
 
+def _pending_accounts_for_page():
+    try:
+        return [
+            {
+                **pending.model_dump(mode="json"),
+                "suggested": suggest_account_defaults(pending),
+            }
+            for pending in list_pending_accounts()
+        ]
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Unable to load pending accounts"
+        )
+        return []
+
+
 @app.get("/settings/accounts", response_class=HTMLResponse)
 def accounts(request: Request):
     sure_accounts, sure_api_error = _fetch_sure_accounts()
@@ -548,6 +569,7 @@ def accounts(request: Request):
                 "accounts": accounts,
                 "sure_account_names": sure_account_names,
                 "sure_api_error": sure_api_error,
+                "pending_accounts": _pending_accounts_for_page(),
                 "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
          }
         )
