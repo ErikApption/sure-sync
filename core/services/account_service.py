@@ -1,7 +1,9 @@
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 from core.db import engine
 from core.models.account import Account
 from core.models.account_sync import AccountSync
+from core.models.account_balance import AccountBalance
+from core.models.transaction_db import Transaction
 from core.account_config import account_ref, load_accounts, save_accounts
 from datetime import datetime, timezone
 
@@ -67,6 +69,28 @@ def delete_account(ref: str) -> bool:
 
     save_accounts(remaining)
     return True
+
+def reset_account(ref: str) -> int | None:
+    """Delete all stored history for an account, keeping its mapping.
+
+    Returns the number of transactions removed, or None if the account is
+    not configured.
+    """
+    if get_account_by_ref(ref) is None:
+        return None
+    with Session(engine) as session:
+        result = session.execute(
+            delete(Transaction).where(Transaction.account_ref == ref)
+        )
+        session.execute(
+            delete(AccountSync).where(AccountSync.account_ref == ref)
+        )
+        session.execute(
+            delete(AccountBalance).where(AccountBalance.account_ref == ref)
+        )
+        session.commit()
+        return result.rowcount
+
 
 def upsert_account_sync(account_ref_value: str):
     with Session(engine) as session:

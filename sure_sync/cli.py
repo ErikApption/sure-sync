@@ -77,6 +77,20 @@ def build_parser():
         required=True,
     )
     account_commands.add_parser("list", help="list configured account mappings")
+    reset_parser = account_commands.add_parser(
+        "reset",
+        help="delete stored transactions for an account so files can be re-imported",
+    )
+    reset_parser.add_argument(
+        "account",
+        help="account reference: BANK_ID:ACCOUNT_NUMBER (bank ID may be empty)",
+    )
+    reset_parser.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="do not ask for confirmation",
+    )
 
     worker_parser = commands.add_parser(
         "worker",
@@ -462,6 +476,28 @@ def _list_accounts():
     print(f"\n{len(rows)} account mapping(s)")
 
 
+def _reset_account(ref, assume_yes=False) -> int:
+    from core.db import init_db
+    from core.services.account_service import get_account_by_ref, reset_account
+
+    init_db()
+    if get_account_by_ref(ref) is None:
+        print(f"Error: no configured account with reference '{ref}'.", file=sys.stderr)
+        return 1
+    if not assume_yes:
+        answer = input(
+            f"Delete all stored transactions, sync history and balance for "
+            f"'{ref}'? Transactions already sent to Sure are not removed "
+            f"from Sure. [y/N] "
+        )
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("Cancelled.")
+            return 1
+    removed = reset_account(ref)
+    print(f"Removed {removed} transaction(s) for {ref}.")
+    return 0
+
+
 def _run_web(args):
     import uvicorn
     from web.app import validate_web_auth
@@ -508,6 +544,8 @@ def _dispatch(args, paths) -> int:
         return _validate_config(paths)
 
     if args.command == "accounts":
+        if args.accounts_command == "reset":
+            return _reset_account(args.account, args.yes)
         _list_accounts()
         return 0
 

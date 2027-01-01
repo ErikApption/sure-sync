@@ -22,6 +22,7 @@ from core.services.account_service import (
     delete_account,
     get_account_by_ref,
     get_accounts as get_all_accounts,
+    reset_account,
     get_account_sync as get_all_account_sync,
     update_account,
 )
@@ -530,6 +531,14 @@ async def remove_account(account_ref: str):
     if not success:
         raise HTTPException(status_code=404, detail="Account not found")
     return {"success": True}
+
+@router.post("/accounts/{account_ref}/reset")
+async def reset_account_history(account_ref: str):
+    removed = reset_account(account_ref)
+    if removed is None:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return {"success": True, "removed_transactions": removed}
+
 
 @router.get("/transactions")
 async def get_transactions(start_date: Optional[str] = None, end_date: Optional[str] = None):

@@ -302,6 +302,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    document.querySelectorAll('[data-reset-account]').forEach(button => {
+        button.addEventListener('click', () => {
+            resetAccount(button.dataset.resetAccount);
+        });
+    });
     document.querySelectorAll('[data-delete-account]').forEach(button => {
         button.addEventListener('click', () => {
             deleteAccount(button.dataset.deleteAccount);
@@ -1358,6 +1363,17 @@ function closeModal() {
     document.getElementById("modal").style.display = "none";
 }
 
+async function resetAccount(id) {
+    if (!confirm("Remove all stored transactions, sync history and balance for this account? The account mapping is kept. Transactions already sent to Sure are not removed from Sure.")) return;
+    const response = await fetch(`/api/accounts/${encodeURIComponent(id)}/reset`, {
+        method: 'POST'
+    });
+    if (response.ok) {
+        location.reload();
+    } else {
+        alert(await responseErrorMessage(response, "Failed to reset account."));
+    }
+}
 async function deleteAccount(id) {
     if (!confirm("Are you sure you want to delete this account?")) return;
 
