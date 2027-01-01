@@ -72,13 +72,14 @@ class Transaction:
             txn_amount = float(txn_amount)
         
         txn_description = data.get("description") or data.get("payee") or "Transaction"
+        txn_name = data.get("payee") or txn_description
         txn_nature = "income" if data.get("type") == "credit" else "expense"
 
         transaction = Transaction(
             account_id=sure_account_id,
             date=txn_date,
             amount=txn_amount,
-            name=txn_description,
+            name=txn_name,
             description=txn_description,
             nature=txn_nature,
             currency=data.get("currency"),
