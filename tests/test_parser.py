@@ -34,6 +34,25 @@ class ParserTests(unittest.TestCase):
                     self.assertEqual(parser.parse(filename), ["parsed"])
                     ofx_parser.parse.assert_called_with(filename)
 
+    def test_ofx_direction_comes_from_amount_sign_not_trntype(self):
+        cases = [
+            ("CREDIT", "50.00", "credit"),
+            ("DEP", "50.00", "credit"),
+            ("DIRECTDEP", "1200.00", "credit"),
+            ("PAYMENT", "100.00", "credit"),
+            ("XFER", "-20.00", "debit"),
+            ("DEBIT", "-1.25", "debit"),
+        ]
+        for trntype, amount, expected in cases:
+            with self.subTest(trntype=trntype, amount=amount):
+                sample = QFX_SAMPLE.replace(
+                    "<TRNTYPE>DEBIT", f"<TRNTYPE>{trntype}"
+                ).replace("<TRNAMT>-1.25", f"<TRNAMT>{amount}")
+                with TemporaryDirectory() as directory:
+                    path = Path(directory) / "statement.ofx"
+                    path.write_text(sample, encoding="ascii")
+                    transactions = Parser().parse(str(path))
+                self.assertEqual(transactions[0]["type"], expected)
     def test_ofx_and_qfx_statements_parse_into_transactions(self):
         samples = {
             ".ofx": QFX_SAMPLE.replace("INTU.BID:3000\n", ""),

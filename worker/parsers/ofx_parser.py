@@ -73,7 +73,9 @@ class OfxParser:
                     "bank_id":account.routing_number,
                     "account_id": account.account_id,
                     "transaction_id": transaction.id,
-                    "type": transaction.type,
+                    # TRNTYPE varies by bank (DEP, XFER, PAYMENT, ...);
+                    # the TRNAMT sign is the authoritative direction.
+                    "type": "credit" if transaction.amount > 0 else "debit",
                     "date": transaction.date,
                     "amount": transaction.amount,
                     "description": transaction.memo,
