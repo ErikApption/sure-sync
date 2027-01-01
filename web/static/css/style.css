@@ -1481,6 +1481,18 @@ body.app-side-panel-open {
     margin: 0;
     box-sizing: border-box;
 }
+.account-details-grid label.account-checkbox-field {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    font-weight: 500;
+}
+.account-details-grid .account-checkbox-field input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+}
 
 .account-notes-field {
     display: grid;
