@@ -274,7 +274,8 @@ class LoggingPrivacyTests(unittest.TestCase):
         ]
         api_client = Mock()
         api_client.get_transactions_by_date.return_value = []
-        api_client.find_unclaimed_transaction_id.return_value = None
+        api_client.find_exact_transaction_id.return_value = None
+        api_client.find_duplicate_transaction_id.return_value = None
         api_client.create_transaction.side_effect = [
             CreationResult(True, False),
             CreationResult(True, True),
@@ -301,10 +302,6 @@ class LoggingPrivacyTests(unittest.TestCase):
                     ),
                     True,
                 ),
-            ),
-            patch(
-                "worker.processors.ofx_processor.get_claimed_external_ids",
-                return_value=set(),
             ),
             patch("worker.processors.ofx_processor.update_delivery_result"),
             patch("worker.processors.ofx_processor.upsert_account_sync"),
@@ -396,8 +393,11 @@ class LoggingPrivacyTests(unittest.TestCase):
         }]
         from core.clients.transactions_client import TransactionsClient
 
-        api_client.find_unclaimed_transaction_id.side_effect = (
-            TransactionsClient.find_unclaimed_match_id
+        api_client.find_exact_transaction_id.side_effect = (
+            TransactionsClient.find_exact_match_id
+        )
+        api_client.find_duplicate_transaction_id.side_effect = (
+            TransactionsClient.find_duplicate_match_id
         )
         processor = OFXProcessor(
             parser=parser,

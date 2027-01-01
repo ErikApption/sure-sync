@@ -7,6 +7,8 @@ accounts:
   #   notes: null
   #   delivery_mode: "push" # "push" or "simplefin"; existing mappings default to push
   #   ignore_ofx_currency: false # true: use the Sure account's currency instead of the one in OFX/QFX files
+  #   check_duplicates: true # Push only. true: skip a transaction when Sure already has one with the same date, amount, currency and name; defaults to true
+  #   check_duplicates_ignore_name: false # true: match on date, amount and currency only
   #   opening_balance:
   #     amount: "1000.00"
   #     date: "2026-11-30" # Applies through the end of this day

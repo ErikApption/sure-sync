@@ -79,7 +79,8 @@ class NewAccountWorkflowTests(unittest.TestCase):
             {"id": "sure-1", "currency": "USD"}
         ]
         self.api_client.get_transactions_by_date.return_value = []
-        self.api_client.find_unclaimed_transaction_id.return_value = None
+        self.api_client.find_exact_transaction_id.return_value = None
+        self.api_client.find_duplicate_transaction_id.return_value = None
         self.api_client.create_transaction.return_value = CreationResult(
             True,
             False,

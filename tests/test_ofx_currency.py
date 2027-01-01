@@ -32,7 +32,8 @@ def _run(file_name, file_currency, ignore, account_currency="AUD"):
         {"id": "sure-1", "currency": account_currency}
     ]
     api_client.get_transactions_by_date.return_value = []
-    api_client.find_unclaimed_transaction_id.return_value = None
+    api_client.find_exact_transaction_id.return_value = None
+    api_client.find_duplicate_transaction_id.return_value = None
     api_client.create_transaction.return_value = CreationResult(True, False)
     stored = []
 
@@ -55,7 +56,6 @@ def _run(file_name, file_currency, ignore, account_currency="AUD"):
     )
     with (
         patch("worker.processors.ofx_processor.store_imported_transaction", side_effect=store),
-        patch("worker.processors.ofx_processor.get_claimed_external_ids", return_value=set()),
         patch("worker.processors.ofx_processor.update_delivery_result"),
         patch("worker.processors.ofx_processor.upsert_account_sync"),
         patch("worker.processors.ofx_processor.move"),

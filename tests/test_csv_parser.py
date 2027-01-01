@@ -327,7 +327,8 @@ class CsvParserTests(unittest.TestCase):
             is_successful=True,
             message="created",
         )
-        api_client.find_unclaimed_transaction_id.return_value = None
+        api_client.find_exact_transaction_id.return_value = None
+        api_client.find_duplicate_transaction_id.return_value = None
         stored_transactions = []
 
         def store_transaction(**values):
@@ -362,10 +363,6 @@ class CsvParserTests(unittest.TestCase):
             patch(
                 "worker.processors.ofx_processor.store_imported_transaction",
                 side_effect=store_transaction,
-            ),
-            patch(
-                "worker.processors.ofx_processor.get_claimed_external_ids",
-                return_value=set(),
             ),
             patch(
                 "worker.processors.ofx_processor.save_bank_balance"
@@ -432,8 +429,11 @@ class CsvParserTests(unittest.TestCase):
         )
         from core.clients.transactions_client import TransactionsClient
 
-        api_client.find_unclaimed_transaction_id.side_effect = (
-            TransactionsClient.find_unclaimed_match_id
+        api_client.find_exact_transaction_id.side_effect = (
+            TransactionsClient.find_exact_match_id
+        )
+        api_client.find_duplicate_transaction_id.side_effect = (
+            TransactionsClient.find_duplicate_match_id
         )
 
         stored_transactions = []
@@ -469,10 +469,6 @@ class CsvParserTests(unittest.TestCase):
             patch(
                 "worker.processors.ofx_processor.store_imported_transaction",
                 side_effect=store_transaction,
-            ),
-            patch(
-                "worker.processors.ofx_processor.get_claimed_external_ids",
-                return_value=set(),
             ),
             patch(
                 "worker.processors.ofx_processor.update_delivery_result"

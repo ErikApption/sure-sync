@@ -37,6 +37,8 @@ class Account(SQLModel):
     notes: str | None = None
     delivery_mode: Literal["push", "simplefin"] = "push"
     ignore_ofx_currency: bool = False
+    check_duplicates: bool = True
+    check_duplicates_ignore_name: bool = False
     opening_balance: OpeningBalance | None = None
 
     @model_validator(mode="after")

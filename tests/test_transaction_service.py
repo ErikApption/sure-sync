@@ -154,46 +154,6 @@ class TransactionServiceTests(unittest.TestCase):
         self.assertEqual(updated.external_id, "sure-transaction-42")
         self.assertIsNotNone(updated.last_attempt_at)
 
-    def test_claimed_external_ids_are_scoped_to_account(self):
-        first, _ = self._store()
-        second, _ = self._store(
-            fingerprint="v1:other",
-            amount="-2.00",
-        )
-        other_account = transaction_service.store_imported_transaction(
-            account_ref="bank:other-account",
-            source_format="csv",
-            source_transaction_id=None,
-            fingerprint="v1:other-account",
-            date="2026-12-14",
-            description="Tea",
-            amount="-1.00",
-            currency="AUD",
-            payee=None,
-            is_pending=False,
-            delivery_mode="push",
-        )[0]
-        transaction_service.update_delivery_result(
-            first.id,
-            "duplicate",
-            external_id="sure-transaction-1",
-        )
-        transaction_service.update_delivery_result(
-            second.id,
-            "sent",
-            external_id="sure-transaction-2",
-        )
-        transaction_service.update_delivery_result(
-            other_account.id,
-            "duplicate",
-            external_id="sure-transaction-other",
-        )
-
-        self.assertEqual(
-            transaction_service.get_claimed_external_ids("bank:account"),
-            {"sure-transaction-1", "sure-transaction-2"},
-        )
-
     def test_updates_since_includes_status_changes_to_existing_rows(self):
         transaction, _ = self._store()
         since = datetime.now(timezone.utc)

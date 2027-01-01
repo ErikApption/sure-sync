@@ -87,25 +87,50 @@ class TransactionsClient:
         return self.list_all(params=params)
 
     @staticmethod
-    def find_unclaimed_match_id(
+    def _normalize_name(value):
+        return re.sub(r"\s+", " ", str(value or "").strip()).casefold()
+    @staticmethod
+    def find_exact_match_id(existing_transactions, external_ids, source):
+        """Id of a Sure transaction this tool already created.
+
+        Matches on the source and any of the given external ids.
+        """
+        external_ids = {
+            str(value) for value in external_ids if value
+        }
+        for existing in existing_transactions:
+            if existing.get("source") != source:
+                continue
+            existing_external_id = existing.get("external_id")
+            if (
+                existing.get("id") is not None
+                and existing_external_id is not None
+                and str(existing_external_id) in external_ids
+            ):
+                return str(existing["id"]).strip()
+        return None
+    @staticmethod
+    def find_duplicate_match_id(
         transaction: Transaction,
         existing_transactions,
         claimed_ids,
+        source,
+        ignore_name=False,
     ):
+        """Id of an unclaimed Sure transaction with the same day and amount.
+
+        The currency and, unless `ignore_name` is set, the name must also
+        match. Transactions created by `source` are skipped, because they
+        are identified by external id instead.
+        """
         amount = Decimal(str(transaction.amount))
         if transaction.nature == "income" and amount > 0:
             amount = -amount
         elif transaction.nature == "expense" and amount < 0:
             amount = abs(amount)
-        expected_amount = amount
         claimed_ids = {str(value) for value in claimed_ids}
-        expected_name = re.sub(
-            r"\s+",
-            " ",
-            (transaction.name or "").strip(),
-        ).casefold()
         expected_currency = (transaction.currency or "").strip().upper()
-
+        expected_name = TransactionsClient._normalize_name(transaction.name)
         for existing in existing_transactions:
             external_id = existing.get("id")
             if external_id is None:
@@ -113,7 +138,8 @@ class TransactionsClient:
             external_id = str(external_id).strip()
             if not external_id or external_id in claimed_ids:
                 continue
-
+            if existing.get("source") == source:
+                continue
             existing_account_id = existing.get("account_id")
             if (
                 existing_account_id is not None
@@ -122,12 +148,11 @@ class TransactionsClient:
                 continue
             if str(existing.get("date", ""))[:10] != transaction.date:
                 continue
-            existing_name = re.sub(
-                r"\s+",
-                " ",
-                str(existing.get("name") or "").strip(),
-            ).casefold()
-            if existing_name != expected_name:
+            if (
+                not ignore_name
+                and TransactionsClient._normalize_name(existing.get("name"))
+                != expected_name
+            ):
                 continue
             if (
                 str(existing.get("currency") or "").strip().upper()
@@ -137,10 +162,9 @@ class TransactionsClient:
             existing_amount = TransactionsClient.parse_amount(
                 existing.get("amount")
             )
-            if existing_amount == expected_amount:
+            if existing_amount == amount:
                 return external_id
         return None
-    
     def create(self, transaction: Transaction) -> CreationResult:
         required = [transaction.account_id, transaction.date, transaction.amount, transaction.name]
         if not all(required):

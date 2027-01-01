@@ -6,7 +6,13 @@
 
 - Added a setup workflow for new bank accounts. An OFX or QFX file that contains an unmapped account is now held in `pending/` instead of moving to `failed/`. The dashboard shows a banner and a **Pending accounts** list with a **Set up** button that opens the mapping form prefilled from the file (institution, account type, ids). Saving the mapping imports the held files automatically.
 
+- Added a per-account **Check for duplicates** option (`check_duplicates`, default on). When on, a Push transaction is skipped if Sure already has one on the same date with the same amount, currency and name that Sure Sync did not create. The per-account `check_duplicates_ignore_name` option (default off) drops the name from the comparison. Accounts with the option off only skip transactions that Sure Sync already sent.
+
 ### Changed
+
+- Push delivery now sends the file's transaction ID (FITID) as the Sure `external_id`, or the fingerprint when the file has none. Transactions already sent with a fingerprint are still recognised.
+
+- Push delivery no longer uses the local ledger to decide what to send. It asks Sure which transactions exist, so a transaction deleted in Sure is created again when its file is imported again. The ledger still feeds the dashboard and balance estimates.
 
 - A file with a new account is held whole, so none of its transactions are imported until every account in it is mapped.
 - The worker reloads account mappings when `config.yml` changes, so mapping edits no longer need a restart. The Sure API client is created on demand when the first Push account is added.

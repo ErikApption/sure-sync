@@ -18,7 +18,7 @@ class TransactionsClientTests(unittest.TestCase):
             nature="expense",
         )
 
-    def test_finds_an_unclaimed_exact_transaction_match(self):
+    def test_duplicate_matches_same_day_amount_and_normalized_name(self):
         existing_transactions = [
             {
                 "id": "claimed-id",
@@ -33,47 +33,129 @@ class TransactionsClientTests(unittest.TestCase):
                 "account_id": "sure-account",
                 "date": "2026-06-01",
                 "amount": "12.5",
-                "name": "  Coffee  ",
+                "name": "  coffee ",
                 "currency": "aud",
             },
         ]
-
-        match_id = self.client.find_unclaimed_match_id(
+        match_id = self.client.find_duplicate_match_id(
             self.transaction,
             existing_transactions,
             {"claimed-id"},
+            "sure-sync",
         )
-
         self.assertEqual(match_id, "available-id")
-
-    def test_does_not_match_different_amount_or_currency(self):
+    def test_duplicate_requires_the_same_name_unless_ignored(self):
+        existing = {
+            "id": "manual-id",
+            "account_id": "sure-account",
+            "date": "2026-06-01",
+            "amount": "12.50",
+            "name": "Morning latte",
+            "currency": "AUD",
+        }
+        self.assertIsNone(
+            self.client.find_duplicate_match_id(
+                self.transaction, [existing], set(), "sure-sync"
+            )
+        )
+        self.assertEqual(
+            self.client.find_duplicate_match_id(
+                self.transaction,
+                [existing],
+                set(),
+                "sure-sync",
+                ignore_name=True,
+            ),
+            "manual-id",
+        )
+    def test_duplicate_ignores_other_date_amount_and_currency(self):
         existing = {
             "id": "different-transaction",
             "account_id": "sure-account",
             "date": "2026-06-01",
-            "amount": "12.51",
-            "name": "Coffee",
+            "amount": "12.50",
             "currency": "AUD",
         }
-
+        for field, value in (
+            ("date", "2026-06-02"),
+            ("amount", "12.51"),
+            ("currency", "USD"),
+        ):
+            candidate = {**existing, field: value}
+            self.assertIsNone(
+                self.client.find_duplicate_match_id(
+                    self.transaction,
+                    [candidate],
+                    set(),
+                    "sure-sync",
+                ),
+                field,
+            )
+    def test_duplicate_skips_transactions_created_by_this_source(self):
+        existing = {
+            "id": "ours",
+            "account_id": "sure-account",
+            "date": "2026-06-01",
+            "amount": "12.50",
+            "name": "Coffee",
+            "currency": "AUD",
+            "source": "sure-sync",
+            "external_id": "other-fitid",
+        }
         self.assertIsNone(
-            self.client.find_unclaimed_match_id(
+            self.client.find_duplicate_match_id(
                 self.transaction,
                 [existing],
                 set(),
+                "sure-sync",
             )
         )
-
-        existing["amount"] = "12.50"
-        existing["currency"] = "USD"
-        self.assertIsNone(
-            self.client.find_unclaimed_match_id(
+        existing["source"] = "plaid"
+        self.assertEqual(
+            self.client.find_duplicate_match_id(
                 self.transaction,
                 [existing],
                 set(),
-            )
+                "sure-sync",
+            ),
+            "ours",
         )
-
+    def test_duplicate_matches_income_sign(self):
+        income = Transaction(
+            account_id="sure-account",
+            date="2026-06-01",
+            amount=100,
+            name="Pay",
+            currency="AUD",
+            nature="income",
+        )
+        existing = {
+            "id": "pay-id",
+            "date": "2026-06-01",
+            "amount": "-100.00",
+            "name": "Pay",
+            "currency": "AUD",
+        }
+        self.assertEqual(
+            self.client.find_duplicate_match_id(
+                income, [existing], set(), "sure-sync"
+            ),
+            "pay-id",
+        )
+    def test_exact_match_uses_source_and_external_id(self):
+        existing = [
+            {"id": "manual", "source": "plaid", "external_id": "fitid-1"},
+            {"id": "ours", "source": "sure-sync", "external_id": "fitid-1"},
+        ]
+        self.assertEqual(
+            self.client.find_exact_match_id(
+                existing, ["old-fingerprint", "fitid-1"], "sure-sync"
+            ),
+            "ours",
+        )
+        self.assertIsNone(
+            self.client.find_exact_match_id(existing, ["fitid-2"], "sure-sync")
+        )
     def test_create_sends_external_idempotency_key_without_preflight_query(self):
         transaction = Transaction(
             account_id="sure-account",

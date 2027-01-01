@@ -186,6 +186,20 @@
                                 <option value="simplefin">Serve via SimpleFIN (Sure pulls periodically)</option>
                             </select>
                         </label>
+                        <label
+                            id="check-duplicates-field"
+                            class="account-details-full-row account-checkbox-field"
+                        >
+                            <input type="checkbox" name="check_duplicates" checked onchange="updateDuplicateFields()">
+                            <span>Check for duplicates: skip a transaction when Sure already has one with the same date, amount, currency and name</span>
+                        </label>
+                        <label
+                            id="check-duplicates-ignore-name-field"
+                            class="account-details-full-row account-checkbox-field"
+                        >
+                            <input type="checkbox" name="check_duplicates_ignore_name">
+                            <span>Ignore the name when checking for duplicates</span>
+                        </label>
                         <label class="account-details-full-row account-checkbox-field">
                             <input type="checkbox" name="ignore_ofx_currency">
                             <span>Ignore the currency in OFX/QFX files and use the Sure account's currency</span>

@@ -27,14 +27,29 @@ class ApiClient(BaseClient):
     def create_transaction(self, transaction: Transaction) -> CreationResult:
         return self.transaction_client.create(transaction)
 
-    def find_unclaimed_transaction_id(
+    def find_exact_transaction_id(
+        self,
+        existing_transactions,
+        external_ids,
+        source,
+    ):
+        return self.transaction_client.find_exact_match_id(
+            existing_transactions,
+            external_ids,
+            source,
+        )
+    def find_duplicate_transaction_id(
         self,
         transaction: Transaction,
         existing_transactions,
         claimed_ids,
+        source,
+        ignore_name=False,
     ):
-        return self.transaction_client.find_unclaimed_match_id(
+        return self.transaction_client.find_duplicate_match_id(
             transaction,
             existing_transactions,
             claimed_ids,
+            source,
+            ignore_name=ignore_name,
         )

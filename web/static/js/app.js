@@ -205,6 +205,9 @@ async function saveAccount() {
     const data = Object.fromEntries(formData.entries());
     data.opening_balance = editingOpeningBalance;
     data.ignore_ofx_currency = form.elements.ignore_ofx_currency.checked;
+    data.check_duplicates = form.elements.check_duplicates.checked;
+    data.check_duplicates_ignore_name =
+        form.elements.check_duplicates_ignore_name.checked;
     if (data.delivery_mode === "simplefin") {
         data.sure_account_id = null;
     }
@@ -1356,9 +1359,20 @@ function updateDeliveryModeFields() {
     const sureAccountControl = form.elements.sure_account_id;
 
     sureAccountField.hidden = isSimplefin;
+    document.getElementById("check-duplicates-field").hidden = isSimplefin;
+    updateDuplicateFields();
     sureAccountControl.required = !isSimplefin;
 }
 
+function updateDuplicateFields() {
+    const form = document.getElementById("accountForm");
+    const isSimplefin = form.elements.delivery_mode.value === "simplefin";
+    const checking = form.elements.check_duplicates.checked;
+    const ignoreNameField = document.getElementById(
+        "check-duplicates-ignore-name-field"
+    );
+    ignoreNameField.hidden = isSimplefin || !checking;
+}
 function closeModal() {
     document.getElementById("modal").style.display = "none";
 }
@@ -1419,6 +1433,10 @@ async function editAccount(id) {
     form.account_id.value = account.account_id || "";
     form.delivery_mode.value = account.delivery_mode || "push";
     form.ignore_ofx_currency.checked = Boolean(account.ignore_ofx_currency);
+    form.check_duplicates.checked = account.check_duplicates !== false;
+    form.check_duplicates_ignore_name.checked =
+        Boolean(account.check_duplicates_ignore_name);
+    updateDuplicateFields();
     form.notes.value = account.notes || "";
     updateDeliveryModeFields();
 

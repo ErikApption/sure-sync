@@ -10,7 +10,6 @@ from core.helpers.logger import (
     redact_secrets,
 )
 from core.services.transaction_service import (
-    get_claimed_external_ids,
     store_imported_transaction,
     update_delivery_result,
 )
@@ -29,6 +28,7 @@ from core.config import PROCESSED_DIR, FAILED_DIR, PENDING_DIR, DATA_PATH
 from worker.parsers.csv_parser import csv_metadata_path
 
 logger = logging.getLogger(__name__)
+SURE_SOURCE = "sure-sync"
 
 class OFXProcessor:
     def __init__(
@@ -257,6 +257,7 @@ class OFXProcessor:
                     "date": transaction_date,
                     "ledger_transaction": ledger_transaction,
                     "fingerprint": fingerprint,
+                    "source_transaction_id": source_transaction_id,
                     "delivery_mode": (
                         ledger_transaction.delivery_mode
                         if ledger_transaction
@@ -274,14 +275,7 @@ class OFXProcessor:
             reconciliation_items = {}
             for item in mapped_transactions:
                 ledger_transaction = item["ledger_transaction"]
-                if (
-                    item["delivery_mode"] != "push"
-                    or (
-                        ledger_transaction
-                        and ledger_transaction.delivery_status
-                        in {"sent", "duplicate"}
-                    )
-                ):
+                if item["delivery_mode"] != "push":
                     continue
                 mapping = item["mapping"]
                 reconciliation_items.setdefault(
@@ -304,11 +298,7 @@ class OFXProcessor:
                             account_ids=[mapping.sure_account_id],
                         )
                     )
-                    claimed_external_ids[account_ref_value] = (
-                        set()
-                        if self.dry_run
-                        else get_claimed_external_ids(account_ref_value)
-                    )
+                    claimed_external_ids[account_ref_value] = set()
 
             for item in mapped_transactions:
                 data = item["data"]
@@ -343,32 +333,6 @@ class OFXProcessor:
                             )
                     continue
 
-                if (
-                    ledger_transaction
-                    and ledger_transaction.delivery_status
-                    in {"sent", "duplicate"}
-                ):
-                    if self.show_transactions:
-                        transaction_rows.append((
-                            ledger_transaction.date,
-                            self._format_amount(
-                                ledger_transaction.amount,
-                                ledger_transaction.currency,
-                            ),
-                            (
-                                "income"
-                                if Decimal(ledger_transaction.amount) > 0
-                                else "expense"
-                            ),
-                            ledger_transaction.description,
-                            (
-                                "Duplicate"
-                                if ledger_transaction.delivery_status == "duplicate"
-                                else "Created"
-                            ),
-                        ))
-                    continue
-
                 if self.api_client is None or not mapping.sure_account_id:
                     error_message = (
                         "Push delivery requires a Sure account mapping"
@@ -381,33 +345,55 @@ class OFXProcessor:
                         )
                     raise ValueError(error_message)
 
+                # The FITID is the external id when the file has one, so it
+                # shows in Sure. Earlier versions sent the fingerprint, so
+                # both are recognised as already delivered.
+                external_id = (
+                    item["source_transaction_id"] or item["fingerprint"]
+                )
                 transaction = Transaction.from_ofx_data(
                     sure_account_id=mapping.sure_account_id,
                     data=data,
-                    external_id=item["fingerprint"],
-                    source="sure-sync",
+                    external_id=external_id,
+                    source=SURE_SOURCE,
                 )
-
-                account_claimed_ids = claimed_external_ids.get(
+                existing_sure_transactions = sure_transactions.get(
                     mapping.account_ref,
-                    set(),
+                    [],
                 )
                 existing_transaction_id = (
-                    self.api_client.find_unclaimed_transaction_id(
-                        transaction,
-                        sure_transactions.get(mapping.account_ref, []),
-                        account_claimed_ids,
+                    self.api_client.find_exact_transaction_id(
+                        existing_sure_transactions,
+                        [external_id, item["fingerprint"]],
+                        SURE_SOURCE,
                     )
-                    if self.api_client is not None
-                    else None
                 )
+                duplicate_message = "Already in Sure"
+                if not existing_transaction_id and mapping.check_duplicates:
+                    account_claimed_ids = claimed_external_ids.setdefault(
+                        mapping.account_ref,
+                        set(),
+                    )
+                    existing_transaction_id = (
+                        self.api_client.find_duplicate_transaction_id(
+                            transaction,
+                            existing_sure_transactions,
+                            account_claimed_ids,
+                            SURE_SOURCE,
+                            ignore_name=mapping.check_duplicates_ignore_name,
+                        )
+                    )
+                    if existing_transaction_id:
+                        account_claimed_ids.add(existing_transaction_id)
+                        duplicate_message = (
+                            "Matched existing Sure transaction"
+                        )
                 if existing_transaction_id:
-                    account_claimed_ids.add(existing_transaction_id)
                     if not self.dry_run:
                         update_delivery_result(
                             ledger_transaction.id,
                             "duplicate",
-                            message="Matched existing Sure transaction",
+                            message=duplicate_message,
                             external_id=existing_transaction_id,
                         )
                         upsert_account_sync(mapping.account_ref)
@@ -428,7 +414,6 @@ class OFXProcessor:
                             "Duplicate",
                         ))
                     continue
-
                 try:
                     if self.dry_run:
                         is_duplicate = False
